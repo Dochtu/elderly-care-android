@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 极淡的暖灰/米色底色块，降低视觉疲劳 -->
+    <solid android:color="#F4F1EA" />
+    <!-- 胶囊状大圆角 -->
+    <corners android:radius="24dp" />
+</shape>

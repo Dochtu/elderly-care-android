@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Android 12+ 启动页主题：
+        通过 windowSplashScreenAnimatedIcon 设置为透明图标来屏蔽系统自动显示的 launcher 图标
+    -->
+    <style name="SplashScreenTheme" parent="AppTheme">
+        <item name="android:windowSplashScreenBackground">@color/splash_bg_outer</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

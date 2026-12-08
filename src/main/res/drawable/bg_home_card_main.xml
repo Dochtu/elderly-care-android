@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 卡片填充颜色：纯白，在暖米色背景上能清晰浮现 -->
+    <solid android:color="@android:color/white" />
+    <!-- 提示词要求的大圆角归纳 -->
+    <corners android:radius="24dp" />
+</shape>

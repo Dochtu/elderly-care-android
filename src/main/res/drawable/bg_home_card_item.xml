@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 使用暖米白色作为卡片内衬，去除死板的分界线 -->
+    <solid android:color="@color/home_prompt_bg" />
+    <!-- 适度大圆角，防误触 -->
+    <corners android:radius="16dp" />
+</shape>
