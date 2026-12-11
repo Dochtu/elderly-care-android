@@ -1,0 +1,12 @@
+# 复制本文件为 local.properties 并填入本机环境与凭据（local.properties 已被 .gitignore 忽略）
+# sdk.dir=/path/to/Android/Sdk
+
+# 业务后端服务配置
+care.apiBaseUrl=http://127.0.0.1:8080/api/app
+care.alertWsUrl=ws://127.0.0.1:8080/ws/mp/alerts
+care.tutorialVideoUrl=http://127.0.0.1:8080/tutorial.mp4
+
+# 科大讯飞虚拟人 SDK 凭据（请在讯飞开放平台控制台获取）
+avatar.appId=
+avatar.apiKey=
+avatar.apiSecret=

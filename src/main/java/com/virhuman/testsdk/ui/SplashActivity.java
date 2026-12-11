@@ -24,6 +24,7 @@ import android.text.TextPaint;
 import android.graphics.Color;
 import android.util.Log;
 
+import com.virhuman.testsdk.DemoApplication;
 import com.virhuman.testsdk.R;
 import com.virhuman.testsdk.utils.AuthStore;
 
@@ -79,30 +80,19 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     }
 
     private boolean isPrivacyAgreementAccepted() {
-        try {
-            return getSharedPreferences("app_prefs", MODE_PRIVATE)
-                    .getBoolean("privacy_agreement_accepted", false);
-        } catch (Exception e) {
-            Log.e(TAG, "读取隐私协议状态失败", e);
-            return false;
-        }
+        return DemoApplication.isPrivacyAgreementAccepted(this);
     }
 
     private void setPrivacyAgreementAccepted() {
-        try {
-            getSharedPreferences("app_prefs", MODE_PRIVATE)
-                    .edit()
-                    .putBoolean("privacy_agreement_accepted", true)
-                    .apply();
-        } catch (Exception e) {
-            Log.e(TAG, "保存隐私协议状态失败", e);
-        }
+        DemoApplication.setPrivacyAgreementAccepted(this);
     }
 
     /**
      * 开始正常的启动流程
      */
     private void startSplashFlow() {
+        // 隐私协议通过后再启动跌倒检测等涉及传感器/定位的后台服务
+        DemoApplication.initPostPrivacyServices(this);
         startSwayAnimation();
         if (progressFill != null) {
             progressFill.post(() -> startProgressAnimation());

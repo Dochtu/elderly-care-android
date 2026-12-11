@@ -2,16 +2,18 @@ package com.virhuman.testsdk;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.Context;
 import android.util.Log;
 import android.os.Bundle;
 
-import com.iflytek.avalibrary.AvatarPlatform;
-import com.virhuman.testsdk.config.AvatarConfig;
 import com.virhuman.testsdk.utils.StatusBarUtils;
 
 public class DemoApplication extends Application {
     private static final String TAG = "DemoApplication";
+    private static final String PREFS_APP = "app_prefs";
+    private static final String KEY_PRIVACY_ACCEPTED = "privacy_agreement_accepted";
     private static DemoApplication instance;
+    private static volatile boolean postPrivacyInitialized = false;
 
     @Override
     public void onCreate() {
@@ -39,6 +41,58 @@ public class DemoApplication extends Application {
         return instance;
     }
 
+    public static boolean isPrivacyAgreementAccepted(Context context) {
+        if (context == null) {
+            return false;
+        }
+        try {
+            return context.getApplicationContext()
+                    .getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_PRIVACY_ACCEPTED, false);
+        } catch (Exception e) {
+            Log.e(TAG, "读取隐私协议同意状态失败", e);
+            return false;
+        }
+    }
+
+    public static void setPrivacyAgreementAccepted(Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_PRIVACY_ACCEPTED, true)
+                    .apply();
+        } catch (Exception e) {
+            Log.e(TAG, "保存隐私协议同意状态失败", e);
+        }
+    }
+
+    /**
+     * 仅在用户同意隐私政策后初始化传感器/定位等敏感后台服务（幂等，异常安全）
+     */
+    public static void initPostPrivacyServices(Context context) {
+        if (context == null || postPrivacyInitialized || !isPrivacyAgreementAccepted(context)) {
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        if (com.virhuman.testsdk.service.FallDetectionService.isUserEnabled(appContext)) {
+            try {
+                com.virhuman.testsdk.service.FallDetectionService.startService(appContext);
+                postPrivacyInitialized = true;
+                Log.d(TAG, "隐私合规通过，已根据用户偏好启动跌倒检测服务");
+            } catch (Exception e) {
+                // Android 12+ 后台启动前台服务可能抛出 ForegroundServiceStartNotAllowedException，
+                // 保持 postPrivacyInitialized=false 以便 SplashActivity 进入前台后重试。
+                Log.e(TAG, "启动跌倒检测服务失败，将在前台阶段重试", e);
+            }
+        } else {
+            postPrivacyInitialized = true;
+        }
+    }
+
     /**
      * 初始化全局配置
      */
@@ -48,10 +102,10 @@ public class DemoApplication extends Application {
             // 应用保存的字体缩放
             com.virhuman.testsdk.utils.FontUtils.applyFontScale(this);
 
-            // 根据用户偏好自动启动跌倒检测（默认开启，仅当用户手动关闭后才保持关闭）
-            if (com.virhuman.testsdk.service.FallDetectionService.isUserEnabled(this)) {
-                com.virhuman.testsdk.service.FallDetectionService.startService(this);
-                Log.d(TAG, "已根据用户偏好启动跌倒检测服务");
+            if (isPrivacyAgreementAccepted(this)) {
+                initPostPrivacyServices(this);
+            } else {
+                Log.d(TAG, "隐私协议尚未同意，延迟初始化跌倒检测等敏感服务");
             }
 
             Log.d(TAG, "全局配置初始化完成");
@@ -129,8 +183,12 @@ public class DemoApplication extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
-                StatusBarUtils.setTransparentStatusBar(activity, true);
-                com.virhuman.testsdk.utils.FontUtils.applyFontScale(activity);
+                try {
+                    StatusBarUtils.setTransparentStatusBar(activity, true);
+                    com.virhuman.testsdk.utils.FontUtils.applyFontScale(activity);
+                } catch (Exception e) {
+                    Log.w(TAG, "全局状态栏/字体初始化异常: " + activity.getClass().getSimpleName(), e);
+                }
             }
 
             @Override
