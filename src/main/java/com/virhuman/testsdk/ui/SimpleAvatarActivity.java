@@ -263,7 +263,7 @@ public class SimpleAvatarActivity extends AppCompatActivity {
         // 如果配置为空，提示用户
         if (TextUtils.isEmpty(appId) || TextUtils.isEmpty(apiKey) || TextUtils.isEmpty(apiSecret)) {
             updateStatus("请先配置APP_ID、API_KEY和API_SECRET");
-            Toast.makeText(this, "请在AvatarConfig中配置APP_ID、API_KEY和API_SECRET", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "请在 local.properties 中配置 avatar.appId、avatar.apiKey 和 avatar.apiSecret", Toast.LENGTH_LONG).show();
             isStarting = false;
             btnStartAvatar.setEnabled(true);
             return;

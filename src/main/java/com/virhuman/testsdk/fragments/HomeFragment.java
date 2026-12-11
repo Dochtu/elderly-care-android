@@ -678,7 +678,7 @@ public class HomeFragment extends Fragment {
         String apiSecret = AvatarConfig.DEFAULT_API_SECRET;
 
         if (TextUtils.isEmpty(appId) || TextUtils.isEmpty(apiKey) || TextUtils.isEmpty(apiSecret)) {
-            updateStatus("请先在 AvatarConfig 配置 APP_ID / API_KEY / API_SECRET");
+            updateStatus("请先在 local.properties 配置 avatar.appId / avatar.apiKey / avatar.apiSecret");
             Toast.makeText(getActivity(), "请先配置 SDK 参数", Toast.LENGTH_LONG).show();
             isStarting = false;
             updateUIState();

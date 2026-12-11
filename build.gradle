@@ -131,8 +131,8 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.1.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.2.0'
 
-    //优量汇SDK
-    implementation 'com.qq.e.union:union:+' // 标准版SDK
+    // 优量汇SDK（锁定具体版本号，避免动态版本导致构建不可复现）
+    implementation 'com.qq.e.union:union:4.712.1582'
 
     // 虚拟人SDK
     implementation files('libs/avatar-core-v3.2.7.aar')
