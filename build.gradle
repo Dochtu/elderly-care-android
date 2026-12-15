@@ -1,24 +1,14 @@
 plugins {
     id 'com.android.application' version '8.1.0'
+    id 'org.jetbrains.kotlin.android' version '1.9.23'
+    id 'org.jetbrains.kotlin.kapt' version '1.9.23'
 }
 
-// 定义项目级别的构建属性
 ext {
-    compileSdkVersion = 33
+    compileSdkVersion = 34
     minSdkVersion = 21
     targetSdkVersion = 33
     NDK_VERSION = '25.2.9519653'
-}
-
-// 配置本地仓库以支持AAR文件
-repositories {
-    maven { url 'https://maven.aliyun.com/repository/google' }
-    maven { url 'https://maven.aliyun.com/repository/jcenter' }
-    maven { url 'https://maven.aliyun.com/nexus/content/groups/public' }
-    maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
-    google()
-    mavenCentral()
-    flatDir { dirs 'libs' }
 }
 
 def localConfig = new Properties()
@@ -35,6 +25,7 @@ def configString = { name, fallback ->
 android {
     buildFeatures {
         buildConfig = true
+        viewBinding = true
     }
     namespace 'com.virhuman.testsdk'
     compileSdkVersion rootProject.ext.compileSdkVersion
@@ -49,21 +40,21 @@ android {
         buildConfigField 'String', 'AVATAR_APP_ID', configString('avatar.appId', '')
         buildConfigField 'String', 'AVATAR_API_KEY', configString('avatar.apiKey', '')
         buildConfigField 'String', 'AVATAR_API_SECRET', configString('avatar.apiSecret', '')
-        versionCode 1
-        versionName "1.0.4"
+        versionCode 2
+        versionName "1.1.0"
         flavorDimensions "default"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        // Only include architectures that have native libraries available in libs/
         ndk {
-            // 根据你们下载的讯飞 SDK 包含的架构来写
-            // 如果讯飞只给了 32 位，就只写 'armeabi-v7a'
-            // 如果都给了，推荐把下面两个都加上
             abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += ["room.schemaLocation": "$projectDir/schemas".toString()]
+            }
         }
     }
     sourceSets {
         main {
-            // 💡 如果你的 .so 文件在 libs 文件夹下，必须加这一句
             jniLibs.srcDirs = ['libs']
         }
     }
@@ -71,14 +62,12 @@ android {
         release {
             minifyEnabled true
             zipAlignEnabled true
-            //移除无用的资源文件
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             ndk {
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
             }
         }
-        // 测试非混淆
         noobfuscator {
             minifyEnabled false
             zipAlignEnabled false
@@ -94,11 +83,13 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
     }
     productFlavors {
-        // 默认渠道
         defaultProduct {
             ndk {
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -108,54 +99,82 @@ android {
 
     ndkVersion NDK_VERSION
 
-    // Disable ABI splits completely
     splits {
         abi {
             enable false
         }
     }
-    
-    // Ensure we only include native libraries for supported architectures
+
     packaging {
         jniLibs {
             pickFirsts += ['**/*.so']
         }
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
-// Repositories are configured in settings.gradle
+
+kapt {
+    correctErrorTypes = true
+}
+
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
-    testImplementation 'junit:junit:4.12'
-    androidTestImplementation 'androidx.test.ext:junit:1.1.0'
-    androidTestImplementation 'androidx.test.espresso:espresso-core:3.2.0'
+    implementation 'androidx.fragment:fragment-ktx:1.6.2'
 
-    // 优量汇SDK（锁定具体版本号，避免动态版本导致构建不可复现）
+    // Kotlin Coroutines & Flow
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+
+    // Jetpack Lifecycle (ViewModel / viewModelScope / repeatOnLifecycle)
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.6.2'
+
+    // Room (SSOT 单一数据源离线缓存)
+    implementation 'androidx.room:room-runtime:2.6.1'
+    implementation 'androidx.room:room-ktx:2.6.1'
+    kapt 'androidx.room:room-compiler:2.6.1'
+
+    // Retrofit + OkHttp（与讯飞虚拟人 SDK 兼容的 OkHttp 3.14 责任链）
+    implementation 'com.squareup.retrofit2:retrofit:2.9.0'
+    implementation 'com.squareup.retrofit2:converter-gson:2.9.0'
+    implementation 'com.squareup.okhttp3:okhttp:3.14.9'
+    implementation 'com.squareup.okhttp3:logging-interceptor:3.14.9'
+
+    // 优量汇 SDK（锁定具体版本号，避免动态版本导致构建不可复现）
     implementation 'com.qq.e.union:union:4.712.1582'
 
-    // 虚拟人SDK
+    // 讯飞虚拟人 SDK 与 XRTC
     implementation files('libs/avatar-core-v3.2.7.aar')
     implementation(name: 'xrtcsdk-5.2024.3.0_00_hotfix1', ext: 'aar')
 
-    // OkHttp版本统一为3.12.1
-    implementation 'com.squareup.okhttp3:logging-interceptor:3.12.1'
-    implementation 'androidx.annotation:annotation:1.3.0'
-    
-    // JSON解析库
+    implementation 'androidx.annotation:annotation:1.7.1'
     implementation 'com.google.code.gson:gson:2.10.1'
-    
-    // RecyclerView和CardView
+
+    // RecyclerView (ListAdapter + DiffUtil)、CardView、ViewPager2
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.cardview:cardview:1.0.0'
     implementation 'androidx.viewpager2:viewpager2:1.0.0'
-
-    // Glide for image loading
-    implementation 'com.github.bumptech.glide:glide:4.12.0'
-    annotationProcessor 'com.github.bumptech.glide:compiler:4.12.0'
-
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
 
-    //圆形头像
+    // Glide 图片三级缓存加载
+    implementation 'com.github.bumptech.glide:glide:4.12.0'
+    kapt 'com.github.bumptech.glide:compiler:4.12.0'
+
+    // 圆形头像
     implementation 'de.hdodenhof:circleimageview:3.1.0'
+
+    // LeakCanary 内存泄漏自动检测（仅 Debug 构建注入）
+    debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.14'
+
+    // Unit & Instrumentation Tests
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
 }

@@ -68,3 +68,10 @@
 -dontwarn com.qq.e.**
 -keep class com.tencent.** { *; }
 -dontwarn com.tencent.**
+
+# Retrofit & Gson 泛型反射保护
+-dontwarn retrofit2.**
+-keep class retrofit2.** { *; }
+-keepclasseswithmembers class * {
+    @retrofit2.http.* <methods>;
+}

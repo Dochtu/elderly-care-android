@@ -1,12 +1,14 @@
 package com.virhuman.testsdk.model;
 
+import java.util.Objects;
+
 public class CommentItem {
-    private int id;
-    private String authorName;
-    private String authorAvatar;
-    private String content;
-    private String createTime;
-    private boolean owner;
+    private final int id;
+    private final String authorName;
+    private final String authorAvatar;
+    private final String content;
+    private final String createTime;
+    private final boolean owner;
 
     public CommentItem(int id, String authorName, String authorAvatar, String content, String createTime,
             boolean owner) {
@@ -40,5 +42,23 @@ public class CommentItem {
 
     public boolean isOwner() {
         return owner;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof CommentItem)) return false;
+        CommentItem that = (CommentItem) o;
+        return id == that.id
+                && owner == that.owner
+                && Objects.equals(authorName, that.authorName)
+                && Objects.equals(authorAvatar, that.authorAvatar)
+                && Objects.equals(content, that.content)
+                && Objects.equals(createTime, that.createTime);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, authorName, authorAvatar, content, createTime, owner);
     }
 }
