@@ -4,48 +4,52 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Intent;
+import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
+import android.text.style.ForegroundColorSpan;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AlertDialog;
-import android.text.SpannableString;
-import android.text.style.ClickableSpan;
-import android.text.style.ForegroundColorSpan;
-import android.text.method.LinkMovementMethod;
-import android.text.TextPaint;
-import android.graphics.Color;
-import android.util.Log;
+import androidx.appcompat.app.AppCompatActivity;
 
-import com.virhuman.testsdk.DemoApplication;
-import com.virhuman.testsdk.R;
-import com.virhuman.testsdk.utils.AuthStore;
-
-// 导入优量汇广告所需的类
 import com.qq.e.ads.rewardvideo.RewardVideoAD;
 import com.qq.e.ads.rewardvideo.RewardVideoADListener;
 import com.qq.e.comm.managers.GDTAdSdk;
 import com.qq.e.comm.util.AdError;
+import com.virhuman.testsdk.DemoApplication;
+import com.virhuman.testsdk.R;
+import com.virhuman.testsdk.utils.AuthStore;
+
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 启动页：带进度条加载动画，虚拟人左右摇摆动画
- * 核心逻辑：隐私合规通过后，进度条动画开始。动画播放完毕 且 广告加载成功后，才弹出激励视频广告。
+ * 合规启动页：
+ * 1. 坚持隐私协议前置授权：未同意隐私政策前不初始化优量汇 SDK 及传感器/定位服务；
+ * 2. 以 AtomicBoolean 幂等锁与超时兜底定时器（3.5s）协调 1.8s 进度动画与广告加载/展示时序，
+ *    避免弱网挂起或多次回调引发重复跳转。
  */
 public class SplashActivity extends AppCompatActivity implements RewardVideoADListener {
     private static final String TAG = "SplashActivity";
     private static final long PROGRESS_ANIMATION_DURATION_MS = 1800L;
+    private static final long SPLASH_TIMEOUT_FALLBACK_MS = 3500L;
 
-    // 优量汇后台对应的 ID
-    private static final String APP_ID = "1217856010"; // 应用ID
-    private static final String POS_ID = "2321255521669605"; // 激励广告位ID
+    private static final String APP_ID = "1217856010";
+    private static final String POS_ID = "2321255521669605";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View progressFill;
@@ -55,16 +59,26 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
 
     private RewardVideoAD mRewardVideoAD;
 
-    // 🚀 核心状态控制开关
-    private boolean isAnimationFinished = false; // 进度条动画是否执行完毕
-    private boolean isAdLoadedFinished = false; // 广告是否在后台下载完毕
+    // AtomicBoolean 幂等状态控制，防止动画回调、广告回调与超时兜底并发竞态
+    private final AtomicBoolean isAnimationFinished = new AtomicBoolean(false);
+    private final AtomicBoolean isAdLoadFinished = new AtomicBoolean(false);
+    private final AtomicBoolean isAdShowing = new AtomicBoolean(false);
+    private final AtomicBoolean gateDispatched = new AtomicBoolean(false);
+    private final AtomicBoolean navigationDispatched = new AtomicBoolean(false);
+
+    private final Runnable timeoutFallbackRunnable = () -> {
+        if (!isAdShowing.get() && !navigationDispatched.get()) {
+            Log.w(TAG, "启动等待达到超时兜底阈值，直接进入主流程");
+            gateDispatched.set(true);
+            enterNextActivity();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         try {
             setContentView(R.layout.activity_splash);
-
             progressFill = findViewById(R.id.progress_fill);
             avatarView = findViewById(R.id.iv_avatar);
 
@@ -88,31 +102,32 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     }
 
     /**
-     * 开始正常的启动流程
+     * 隐私协议授权通过后，启动动画、超时兜底看门狗、跌倒监护前台服务与优量汇 SDK。
      */
     private void startSplashFlow() {
-        // 隐私协议通过后再启动跌倒检测等涉及传感器/定位的后台服务
         DemoApplication.initPostPrivacyServices(this);
+        handler.removeCallbacks(timeoutFallbackRunnable);
+        handler.postDelayed(timeoutFallbackRunnable, SPLASH_TIMEOUT_FALLBACK_MS);
+
         startSwayAnimation();
         if (progressFill != null) {
-            progressFill.post(() -> startProgressAnimation());
+            progressFill.post(this::startProgressAnimation);
+        } else {
+            isAnimationFinished.set(true);
         }
 
-        // 默默在后台初始化并拉取广告，不打断动画
         initAndLoadAd();
     }
 
-    /**
-     * 初始化优量汇并开始在后台拉取广告
-     */
     private void initAndLoadAd() {
         try {
-            Log.d(TAG, "开始后台预加载优量汇 SDK...");
-            GDTAdSdk.initWithoutStart(this.getApplicationContext(), APP_ID);
+            GDTAdSdk.initWithoutStart(getApplicationContext(), APP_ID);
             GDTAdSdk.start(new GDTAdSdk.OnStartListener() {
                 @Override
                 public void onStartSuccess() {
-                    Log.d(TAG, "优量汇 SDK 启动成功，开始后台拉取广告素材...");
+                    if (isFinishing() || isDestroyed() || navigationDispatched.get()) {
+                        return;
+                    }
                     mRewardVideoAD = new RewardVideoAD(SplashActivity.this, POS_ID, SplashActivity.this, true);
                     mRewardVideoAD.loadAD();
                 }
@@ -120,149 +135,159 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
                 @Override
                 public void onStartFailed(Exception e) {
                     Log.e(TAG, "优量汇 SDK 启动失败", e);
-                    // 如果SDK启动都失败了，广告肯定指望不上了，标记广告已结束（即跳过广告逻辑）
-                    isAdLoadedFinished = true;
+                    isAdLoadFinished.set(true);
                     checkAndTryToShowAd();
                 }
             });
         } catch (Exception e) {
             Log.e(TAG, "广告初始化捕获异常", e);
-            isAdLoadedFinished = true;
+            isAdLoadFinished.set(true);
             checkAndTryToShowAd();
         }
     }
 
     /**
-     * 🚀 核心同步闸门：只有当“动画播完”并且“广告加载好”两个条件同时满足，才弹出广告
+     * 同步闸门：1.8s 进度动画结束后再裁决展示已就绪广告或直接跳转主页面（AtomicBoolean 保证单次裁决）。
      */
     private void checkAndTryToShowAd() {
-        Log.d(TAG, "检查状态闸门 -> 进度条动画结束: " + isAnimationFinished + ", 广告素材加载好: " + isAdLoadedFinished);
-
-        // 必须等进度条动画播完
-        if (!isAnimationFinished) {
-            Log.d(TAG, "进度条动画还没走完，憋着先不弹广告");
+        if (!isAnimationFinished.get()) {
+            return;
+        }
+        if (!gateDispatched.compareAndSet(false, true)) {
             return;
         }
 
-        // 此时动画已经播完了，看看广告状态
-        if (mRewardVideoAD != null && mRewardVideoAD.isValid()) {
-            Log.d(TAG, "双重条件均合拢！正在自动弹出激励广告...");
-            mRewardVideoAD.showAD();
+        if (isAdLoadFinished.get() && mRewardVideoAD != null && mRewardVideoAD.isValid()
+                && !isFinishing() && !isDestroyed()) {
+            isAdShowing.set(true);
+            handler.removeCallbacks(timeoutFallbackRunnable);
+            try {
+                mRewardVideoAD.showAD();
+            } catch (Exception e) {
+                Log.e(TAG, "展示广告异常，降级直接进主流程", e);
+                isAdShowing.set(false);
+                enterNextActivity();
+            }
         } else {
-            // 来到这里意味着：要么广告加载失败了（onError），要么网络太慢动画完了广告还没下来
-            // 为了防止用户死等，如果广告还没准备好，我们直接进主流程
-            Log.d(TAG, "广告未准备就绪或加载失败，跳过广告直接进入应用");
             enterNextActivity();
         }
     }
 
+    /**
+     * 幂等页面路由跳转：AtomicBoolean 确保无论多少条异步回调并发汇合，startActivity + finish 仅执行一次。
+     */
     private void enterNextActivity() {
+        if (!navigationDispatched.compareAndSet(false, true)) {
+            return;
+        }
+        handler.removeCallbacks(timeoutFallbackRunnable);
         handler.post(() -> {
             try {
-                if (isFinishing())
+                if (isFinishing() || isDestroyed()) {
                     return;
-                Log.d(TAG, "准备跳转到目标页面");
+                }
                 boolean onboardingShown = AuthStore.isOnboardingShown(SplashActivity.this);
                 Class<?> target;
                 if (!onboardingShown) {
                     target = GuideActivity.class;
                 } else if (AuthStore.isLoggedIn(SplashActivity.this) && AuthStore.isLoginExpired(SplashActivity.this)) {
                     AuthStore.clear(SplashActivity.this);
-                    Log.d(TAG, "登录已过期（超过24小时），清除登录状态，跳转登录页");
                     target = AuthActivity.class;
                 } else {
-                    target = AuthStore.isLoggedIn(SplashActivity.this) ? MainContainerActivity.class
+                    target = AuthStore.isLoggedIn(SplashActivity.this)
+                            ? MainContainerActivity.class
                             : AuthActivity.class;
                 }
-                Intent intent = new Intent(SplashActivity.this, target);
-                startActivity(intent);
+                startActivity(new Intent(SplashActivity.this, target));
                 finish();
-                Log.d(TAG, "成功跳转到: " + target.getSimpleName());
             } catch (Exception e) {
                 Log.e(TAG, "启动页面跳转失败", e);
             }
         });
     }
 
-    // =========================================================================
-    // 优量汇广告状态监听回调
-    // =========================================================================
-
     @Override
     public void onADLoad() {
-        Log.d(TAG, "广告数据后台加载成功！");
-        isAdLoadedFinished = true;
-        // 尝试触发弹出（如果动画没完，这里会被check拦截；如果动画完了，这里会秒弹）
+        isAdLoadFinished.set(true);
         checkAndTryToShowAd();
     }
 
     @Override
     public void onError(AdError error) {
-        Log.e(TAG, "广告加载出错，错误码: " + error.getErrorCode() + "，原因: " + error.getErrorMsg());
-        isAdLoadedFinished = true;
-        // 广告失败了也算一个终点，去检查要不要直接进应用
-        checkAndTryToShowAd();
+        Log.w(TAG, "广告加载/展示错误: code=" + (error != null ? error.getErrorCode() : -1));
+        isAdLoadFinished.set(true);
+        isAdShowing.set(false);
+        if (isAnimationFinished.get()) {
+            enterNextActivity();
+        } else {
+            checkAndTryToShowAd();
+        }
     }
 
     @Override
     public void onADClose() {
-        Log.d(TAG, "用户关闭了广告，正式进入 App 内部");
+        isAdShowing.set(false);
         enterNextActivity();
     }
 
     @Override
     public void onVideoCached() {
-        Log.d(TAG, "视频素材缓存成功");
     }
 
     @Override
     public void onADShow() {
-        Log.d(TAG, "广告全屏展示中");
+        isAdShowing.set(true);
+        handler.removeCallbacks(timeoutFallbackRunnable);
     }
 
     @Override
     public void onADExpose() {
-        Log.d(TAG, "广告曝光成功");
     }
 
     @Override
     public void onReward(Map<String, Object> map) {
-        Log.d(TAG, "激励发放成功");
     }
 
     @Override
     public void onADClick() {
-        Log.d(TAG, "广告被点击");
     }
 
     @Override
     public void onVideoComplete() {
-        Log.d(TAG, "视频播放完毕");
     }
 
-    // =========================================================================
-    // 进度条动画控制
-    // =========================================================================
-
     private void startProgressAnimation() {
-        if (progressFill == null)
+        if (progressFill == null) {
+            isAnimationFinished.set(true);
+            checkAndTryToShowAd();
             return;
+        }
         try {
-            android.view.ViewParent parentRef = progressFill.getParent();
-            if (!(parentRef instanceof ViewGroup))
+            ViewParent parentRef = progressFill.getParent();
+            if (!(parentRef instanceof ViewGroup)) {
+                isAnimationFinished.set(true);
+                checkAndTryToShowAd();
                 return;
+            }
             ViewGroup parent = (ViewGroup) parentRef;
             int maxWidth = parent.getWidth();
             if (maxWidth > 0) {
                 animateProgress(maxWidth);
             } else {
                 progressFill.postDelayed(() -> {
-                    if (parent.getWidth() > 0)
-                        animateProgress(parent.getWidth());
-                }, 100);
+                    int delayedWidth = parent.getWidth();
+                    if (delayedWidth > 0) {
+                        animateProgress(delayedWidth);
+                    } else {
+                        isAnimationFinished.set(true);
+                        checkAndTryToShowAd();
+                    }
+                }, 100L);
             }
         } catch (Exception e) {
             Log.e(TAG, "启动进度条动画失败", e);
+            isAnimationFinished.set(true);
+            checkAndTryToShowAd();
         }
     }
 
@@ -274,23 +299,20 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
         progressAnimator = ValueAnimator.ofInt(0, maxWidth);
         progressAnimator.setDuration(PROGRESS_ANIMATION_DURATION_MS);
         progressAnimator.addUpdateListener(animation -> {
+            if (progressFill == null) return;
             int width = (Integer) animation.getAnimatedValue();
             ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
             lp.width = width;
             progressFill.setLayoutParams(lp);
         });
 
-        // 🚀 核心改动：给进度条动画加一个“播放结束”的监听器
         progressAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                Log.d(TAG, "🚀 进度条加载动画完美走完 100% 了！");
-                isAnimationFinished = true;
-                // 动画完了，立刻去冲撞状态闸门
+                isAnimationFinished.set(true);
                 checkAndTryToShowAd();
             }
         });
-
         progressAnimator.start();
     }
 
@@ -301,13 +323,9 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
         }
     }
 
-    // =========================================================================
-    // 隐私协议弹窗（保持不动）
-    // =========================================================================
     private void showPrivacyAgreementDialog() {
         try {
-            Log.d(TAG, "开始创建隐私协议弹窗");
-            android.view.View view = getLayoutInflater().inflate(R.layout.dialog_privacy, null);
+            View view = getLayoutInflater().inflate(R.layout.dialog_privacy, null);
             if (view == null) {
                 setPrivacyAgreementAccepted();
                 startSplashFlow();
@@ -342,11 +360,7 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
                 ClickableSpan csPolicy = new ClickableSpan() {
                     @Override
                     public void onClick(View widget) {
-                        try {
-                            startActivity(new Intent(SplashActivity.this, PrivacyPolicyActivity.class));
-                        } catch (Exception e) {
-                            Log.e(TAG, "跳转隐私政策页面失败", e);
-                        }
+                        startActivity(new Intent(SplashActivity.this, PrivacyPolicyActivity.class));
                     }
 
                     @Override
@@ -364,11 +378,7 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
                 ClickableSpan csAgree = new ClickableSpan() {
                     @Override
                     public void onClick(View widget) {
-                        try {
-                            startActivity(new Intent(SplashActivity.this, UserAgreementActivity.class));
-                        } catch (Exception e) {
-                            Log.e(TAG, "跳转用户协议页面失败", e);
-                        }
+                        startActivity(new Intent(SplashActivity.this, UserAgreementActivity.class));
                     }
 
                     @Override
@@ -384,32 +394,26 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
             tvMessage.setText(ss);
             tvMessage.setMovementMethod(LinkMovementMethod.getInstance());
             tvMessage.setHighlightColor(Color.TRANSPARENT);
-            if (tvTitle != null)
+            if (tvTitle != null) {
                 tvTitle.setText("温馨提示");
+            }
 
-            AlertDialog.Builder builder = new AlertDialog.Builder(this);
-            builder.setView(view);
-            builder.setCancelable(false);
-            AlertDialog dialog = builder.create();
-            if (dialog.getWindow() != null)
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setView(view)
+                    .setCancelable(false)
+                    .create();
+            if (dialog.getWindow() != null) {
                 dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            }
 
             btnDisagree.setOnClickListener(v -> {
-                try {
-                    dialog.dismiss();
-                } catch (Exception e) {
-                    Log.e(TAG, "关闭隐私协议弹窗失败", e);
-                }
+                dialog.dismiss();
                 finishAffinity();
                 System.exit(0);
             });
 
             btnAgree.setOnClickListener(v -> {
-                try {
-                    dialog.dismiss();
-                } catch (Exception e) {
-                    Log.e(TAG, "关闭隐私协议弹窗失败", e);
-                }
+                dialog.dismiss();
                 setPrivacyAgreementAccepted();
                 startSplashFlow();
             });
@@ -424,7 +428,7 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
 
     private int getColorSafely(int colorResId, int defaultColor) {
         try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 return getResources().getColor(colorResId, getTheme());
             } else {
                 @SuppressWarnings("deprecation")

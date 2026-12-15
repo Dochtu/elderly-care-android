@@ -614,8 +614,18 @@ public class MessagesFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden) {
+            stopCarouselAutoPlay();
+            hideCommentInput();
+        } else if (isResumed()) {
+            startCarouselAutoPlay();
+        }
+    }
+
+    @Override
     public void onDestroyView() {
-        super.onDestroyView();
         stopCarouselAutoPlay();
         if (carouselHandler != null) {
             carouselHandler.removeCallbacksAndMessages(null);
@@ -623,11 +633,11 @@ public class MessagesFragment extends Fragment {
         }
         carouselRunnable = null;
         try {
-            if (progressHandler != null && progressRunnable != null) {
-                progressHandler.removeCallbacks(progressRunnable);
+            if (progressHandler != null) {
+                progressHandler.removeCallbacksAndMessages(null);
                 progressHandler = null;
-                progressRunnable = null;
             }
+            progressRunnable = null;
         } catch (Exception ignored) {
         }
         if (carouselViewPager != null) {
@@ -651,6 +661,18 @@ public class MessagesFragment extends Fragment {
             hideCommentInput();
         } catch (Exception ignored) {
         }
+        try {
+            if (commentManager != null) {
+                commentManager.hide();
+                commentManager = null;
+            }
+        } catch (Exception ignored) {
+        }
+        if (recyclerView != null) {
+            recyclerView.setAdapter(null);
+        }
+        fragmentView = null;
+        super.onDestroyView();
     }
 
     @Override
@@ -1029,7 +1051,17 @@ public class MessagesFragment extends Fragment {
             if (commentOverlayContainer != null) {
                 commentOverlayContainer.removeAllViews();
                 commentOverlayContainer.setVisibility(View.GONE);
+                android.app.Activity ctx = getActivity();
+                if (ctx != null) {
+                    ViewGroup root = ctx.findViewById(android.R.id.content);
+                    if (root != null) {
+                        root.removeView(commentOverlayContainer);
+                    }
+                }
+                commentOverlayContainer = null;
             }
+            commentInputText = null;
+            commentSendButton = null;
         } catch (Throwable t) {
             Log.w(TAG, "hideCommentInput failed", t);
         }

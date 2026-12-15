@@ -160,26 +160,30 @@ public class CommentOverlayManager {
 
     public void hide() {
         try {
-            if (overlay != null) {
-                overlay.removeAllViews();
-                overlay.setVisibility(View.GONE);
-            }
             if (input != null) {
                 InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
             }
-            // clear listener
             if (root != null) {
-                try { root.setOnTouchListener(null); } catch (Exception ignored) {}
-                try { 
+                try {
                     if (keyboardListener != null) {
                         root.getViewTreeObserver().removeOnGlobalLayoutListener(keyboardListener);
                         keyboardListener = null;
                     }
                 } catch (Exception ignored) {}
+                if (overlay != null) {
+                    overlay.removeAllViews();
+                    overlay.setVisibility(View.GONE);
+                    try {
+                        root.removeView(overlay);
+                    } catch (Exception ignored) {}
+                }
             }
+            overlay = null;
+            root = null;
             input = null;
             sendBtn = null;
+            lastKeyboardHeight = 0;
         } catch (Throwable ignored) {}
     }
 }
