@@ -22,7 +22,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
-import com.virhuman.testsdk.community.di.CommunityContainer
 import com.virhuman.testsdk.community.ui.CommunityAudioPlayer
 import com.virhuman.testsdk.community.ui.CommunityDialogs
 import com.virhuman.testsdk.community.ui.CommunityPostAdapter
@@ -35,23 +34,23 @@ import com.virhuman.testsdk.ui.MainContainerActivity
 import com.virhuman.testsdk.ui.MyHomeActivity
 import com.virhuman.testsdk.ui.NotificationsActivity
 import com.virhuman.testsdk.utils.AuthStore
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
 /**
  * 社区交互页（Kotlin 渐进式 MVVM 重构视图层）：
- * - 仅承担视图绑定、列表滚动监听与一次性事件响应，总行数控制在 260 行内（原 Java 版 2004 行）；
+ * - 仅承担视图绑定、列表滚动监听与一次性事件响应，总行数控制在 300 行内（原 Java 版 2004 行）；
  * - 使用 ViewBinding 并在 onDestroyView 置空，避免 Fragment 视图树泄漏；
- * - 使用 repeatOnLifecycle(Lifecycle.State.STARTED) 安全收集 StateFlow 与 Channel。
+ * - 使用 repeatOnLifecycle(Lifecycle.State.RESUMED) 配合宿主 setMaxLifecycle 在 Tab 隐藏时暂停收集。
  */
+@AndroidEntryPoint
 class FeaturesFragment : Fragment() {
 
     private var _binding: FragmentFeaturesBinding? = null
     private val binding: FragmentFeaturesBinding
         get() = checkNotNull(_binding) { "FragmentFeaturesBinding accessed outside view lifecycle" }
 
-    private val viewModel: CommunityViewModel by viewModels {
-        CommunityContainer.provideViewModelFactory(requireContext())
-    }
+    private val viewModel: CommunityViewModel by viewModels()
 
     private var postAdapter: CommunityPostAdapter? = null
     private var audioPlayer: CommunityAudioPlayer? = null
@@ -180,7 +179,7 @@ class FeaturesFragment : Fragment() {
 
     private fun observeStateAndEvents() {
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 launch {
                     viewModel.uiState.collect { state ->
                         binding.swipeRefresh.isRefreshing = state.isRefreshing
@@ -280,6 +279,8 @@ class FeaturesFragment : Fragment() {
         activeDialog = null
         audioPlayer?.stop()
         audioPlayer = null
+        context?.let { Glide.with(it).resumeRequests() }
+        binding.rvPosts.clearOnScrollListeners()
         binding.rvPosts.adapter = null
         postAdapter = null
         _binding = null

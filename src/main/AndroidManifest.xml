@@ -46,13 +46,13 @@
         <activity
             android:name=".ui.MainContainerActivity"
             android:screenOrientation="portrait"
-            android:exported="true"
+            android:exported="false"
             android:windowSoftInputMode="adjustPan|stateHidden" />
 
         <activity
             android:name=".ui.AuthActivity"
             android:screenOrientation="portrait"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity
             android:name=".ui.SplashActivity"
@@ -129,11 +129,6 @@
             android:name=".ui.BackgroundSelectActivity"
             android:screenOrientation="portrait"
             android:exported="false" />
-        <activity
-            android:name=".ui.EntryActivity"
-            android:screenOrientation="portrait"
-            android:exported="false" />
-
         <activity
             android:name=".permission.RequestPermissionActivity"
             android:configChanges="keyboardHidden|orientation|screenSize|mcc|mnc"

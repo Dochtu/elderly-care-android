@@ -18,11 +18,14 @@ import com.virhuman.testsdk.fragments.MessagesFragment;
 import com.virhuman.testsdk.fragments.ProfileFragment;
 import com.virhuman.testsdk.utils.FontUtils;
 
+import dagger.hilt.android.AndroidEntryPoint;
+
 /**
  * 主容器 Activity（单 Activity 多 Fragment 架构）：
  * - 采用 hide/show + setMaxLifecycle(STARTED/RESUMED) 复用四个一级 Tab，避免隐藏页在后台触发 onResume；
  * - 结合 onSaveInstanceState Bundle 恢复当前 Tab 索引，并在进程重建后显式隐藏所有非当前 Fragment，解决页面重叠问题。
  */
+@AndroidEntryPoint
 public class MainContainerActivity extends AppCompatActivity {
 
     private static final String TAG = "MainContainerActivity";

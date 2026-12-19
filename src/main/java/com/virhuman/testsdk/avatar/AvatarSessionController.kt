@@ -48,6 +48,7 @@ class AvatarSessionController @JvmOverloads constructor(
 
     private var player: IStreamPlayer? = null
     private var recorder: AudioRecorder? = null
+    private var avatarListener: IAvatarListener? = null
     private var sdkInitialized: Boolean = false
     private var retryCount: Int = 0
     private var pendingRecordOnReady: Boolean = false
@@ -401,7 +402,10 @@ class AvatarSessionController @JvmOverloads constructor(
                 return
             }
 
-            controller.addAvatarListener(object : IAvatarListener {
+            avatarListener?.let { previous ->
+                runCatching { controller.removeAvatarListener(previous) }
+            }
+            val sdkListener = object : IAvatarListener {
                 override fun onResult(dataType: String?, data: ByteArray?, extra: String?) {
                     if (data == null || data.isEmpty()) return
                     val text = String(data, StandardCharsets.UTF_8)
@@ -438,14 +442,21 @@ class AvatarSessionController @JvmOverloads constructor(
                         handleSdkOrPlayerError(activity, renderContainer, errorCode, errorDesc)
                     }
                 }
-            })
+            }
+            avatarListener = sdkListener
+            controller.addAvatarListener(sdkListener)
 
             controller.start()
             if (PermissionUtils.hasRequiredPermissions(activity)) {
                 ensureRecorderConfigured(activity)
                 pendingRecordOnReady = false
             }
-            transitionTo(AvatarSessionState.Ready("可以开始和我聊天啦～"))
+            transitionTo(
+                AvatarSessionState.ConnectingStream(
+                    attempt = retryCount + 1,
+                    statusText = "正在拉取虚拟人首帧画面..."
+                )
+            )
         } catch (e: Exception) {
             cancelFirstFrameWatchdog()
             transitionTo(AvatarSessionState.Error(null, "启动失败: ${e.message}"))
@@ -483,7 +494,7 @@ class AvatarSessionController @JvmOverloads constructor(
         cancelFirstFrameWatchdog()
         val runnable = Runnable {
             val current = _state.value
-            if (current.isConnectingOrInitializing || current is AvatarSessionState.Ready) {
+            if (current.isConnectingOrInitializing) {
                 val timeoutMsg = "加载超时：60s 内未收到首帧（请检查网络后重试）"
                 listener.onStatusMessage(timeoutMsg)
                 listener.onToastMessage("虚拟人加载超时，请检查网络后重试")
@@ -527,6 +538,11 @@ class AvatarSessionController @JvmOverloads constructor(
             }
         }
         recorder = null
+
+        avatarListener?.let { registered ->
+            runCatching { AvatarUtils.getControllerSafely()?.removeAvatarListener(registered) }
+        }
+        avatarListener = null
 
         runCatching { AvatarUtils.safeStopController() }
 

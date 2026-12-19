@@ -30,6 +30,7 @@ import com.qq.e.ads.rewardvideo.RewardVideoAD;
 import com.qq.e.ads.rewardvideo.RewardVideoADListener;
 import com.qq.e.comm.managers.GDTAdSdk;
 import com.qq.e.comm.util.AdError;
+import com.virhuman.testsdk.BuildConfig;
 import com.virhuman.testsdk.DemoApplication;
 import com.virhuman.testsdk.R;
 import com.virhuman.testsdk.utils.AuthStore;
@@ -48,8 +49,8 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     private static final long PROGRESS_ANIMATION_DURATION_MS = 1800L;
     private static final long SPLASH_TIMEOUT_FALLBACK_MS = 3500L;
 
-    private static final String APP_ID = "1217856010";
-    private static final String POS_ID = "2321255521669605";
+    private static final String APP_ID = BuildConfig.YLH_APP_ID;
+    private static final String POS_ID = BuildConfig.YLH_POS_ID;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View progressFill;
@@ -67,9 +68,8 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     private final AtomicBoolean navigationDispatched = new AtomicBoolean(false);
 
     private final Runnable timeoutFallbackRunnable = () -> {
-        if (!isAdShowing.get() && !navigationDispatched.get()) {
+        if (!isAdShowing.get() && gateDispatched.compareAndSet(false, true)) {
             Log.w(TAG, "启动等待达到超时兜底阈值，直接进入主流程");
-            gateDispatched.set(true);
             enterNextActivity();
         }
     };
@@ -120,6 +120,12 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     }
 
     private void initAndLoadAd() {
+        if (APP_ID == null || APP_ID.trim().isEmpty() || POS_ID == null || POS_ID.trim().isEmpty()) {
+            Log.i(TAG, "未配置优量汇 APP_ID/POS_ID，跳过开屏广告加载");
+            isAdLoadFinished.set(true);
+            checkAndTryToShowAd();
+            return;
+        }
         try {
             GDTAdSdk.initWithoutStart(getApplicationContext(), APP_ID);
             GDTAdSdk.start(new GDTAdSdk.OnStartListener() {
@@ -147,10 +153,14 @@ public class SplashActivity extends AppCompatActivity implements RewardVideoADLi
     }
 
     /**
-     * 同步闸门：1.8s 进度动画结束后再裁决展示已就绪广告或直接跳转主页面（AtomicBoolean 保证单次裁决）。
+     * 同步闸门：等待 1.8s 进度动画与广告加载均完成（或 3.5s 超时兜底触发）后再在主线程单次裁决。
      */
     private void checkAndTryToShowAd() {
-        if (!isAnimationFinished.get()) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post(this::checkAndTryToShowAd);
+            return;
+        }
+        if (!isAnimationFinished.get() || !isAdLoadFinished.get()) {
             return;
         }
         if (!gateDispatched.compareAndSet(false, true)) {

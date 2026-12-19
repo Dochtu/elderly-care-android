@@ -35,7 +35,7 @@ flowchart TB
     end
 
     subgraph Data["数据仓库与基础服务层"]
-        Repo["CommunityRepository.kt<br/>构造函数 DI + 分页加载 + 评论按需懒加载"]
+        Repo["CommunityRepository.kt<br/>Hilt DI + 分页加载 + 评论按需懒加载"]
         RoomDB[("Room: CareDatabase / PostDao<br/>SSOT 单一数据源离线秒开")]
         Net["Retrofit + OkHttp<br/>AuthInterceptor + TimingInterceptor"]
         SDK["讯飞 Avatar SDK / XRTC<br/>16kHz 单声道 16-bit PCM + 硬件 AEC"]
@@ -62,12 +62,12 @@ flowchart TB
 
 ### 1. 渐进式 MVVM 重构与单向数据流（UDF）治理
 - **重构痛点**：原社区页 `FeaturesFragment` 超过 2000 行，网络请求、JSON 解析、多媒体播放、弹窗与适配器全部耦合在同一视图类中。
-- **治理方案**：采用 **Java/Kotlin 混编** 与 **构造函数依赖注入（DI）**，拆分为 `Fragment` → `ViewModel` → `Repository` 三层；利用 `viewModelScope`、`StateFlow` 与 `repeatOnLifecycle(Lifecycle.State.STARTED)` 构建单向数据流，配合 `Channel` 发送 Toast / 弹窗等一次性副作用事件；启用 `ViewBinding` 并在 `onDestroyView()` 置空，将视图层代码缩减至 **300 行以内**。
+- **治理方案**：采用 **Java/Kotlin 混编** 与 **Hilt 统一依赖注入（`@HiltAndroidApp` / `@AndroidEntryPoint` / `@HiltViewModel` / `CommunityModule`）**，拆分为 `Fragment` → `ViewModel` → `Repository` 三层；利用 `viewModelScope`、`StateFlow` 与 `repeatOnLifecycle(Lifecycle.State.RESUMED)`（配合宿主 `setMaxLifecycle(STARTED/RESUMED)` 在 Tab 隐藏时暂停收集）构建单向数据流，配合 `Channel` 发送 Toast / 弹窗等一次性副作用事件；启用 `ViewBinding` 并在 `onDestroyView()` 置空，将视图层代码缩减至 **300 行以内**。
 - **源码入口**：
   - 视图层：[FeaturesFragment.kt](src/main/java/com/virhuman/testsdk/fragments/FeaturesFragment.kt)
   - 状态与事件契约：[CommunityContract.kt](src/main/java/com/virhuman/testsdk/community/ui/CommunityContract.kt)
-  - ViewModel 与 Factory：[CommunityViewModel.kt](src/main/java/com/virhuman/testsdk/community/ui/CommunityViewModel.kt)
-  - 依赖注入容器：[CommunityContainer.kt](src/main/java/com/virhuman/testsdk/community/di/CommunityContainer.kt)
+  - ViewModel（`@HiltViewModel`）：[CommunityViewModel.kt](src/main/java/com/virhuman/testsdk/community/ui/CommunityViewModel.kt)
+  - Hilt 依赖注入模块：[CommunityModule.kt](src/main/java/com/virhuman/testsdk/community/di/CommunityModule.kt)
 
 ### 2. 实时音视频链路与显式状态机治理
 - **重构痛点**：讯飞 Avatar SDK / XRTC 推拉流、首帧渲染、麦克风录音与异常重连跨越多个异步回调线程，原先通过 8 个分散的 `volatile boolean` 标志位拼接判断，极易产生状态竞态。
@@ -79,7 +79,7 @@ flowchart TB
 
 ### 3. Room 离线缓存（SSOT）与列表性能优化
 - **重构痛点**：原社区页进入时通过 `do-while` 循环一次性拉取全量分页，并在主流程中串行发起 `N+1` 次评论查询，最后调用 `notifyDataSetChanged()` 全量刷新，弱网与多帖场景下首屏等待长、滑动易掉帧。
-- **治理方案**：封装 **Retrofit + OkHttp** 自定义鉴权拦截器（`AuthInterceptor`）与单调时钟耗时拦截器（`TimingInterceptor`）；引入 **Room** 作为单一可信数据源（SSOT），通过 `Flow<List<PostEntity>>` 驱动社区动态离线秒开；改造为 **滚动触底分页加载** + **单帖评论按需懒加载**；列表层使用 `ListAdapter + DiffUtil` 异步差量更新，并在列表滚动期间联动 `Glide` 暂停/恢复图片请求。
+- **治理方案**：封装 **Retrofit + OkHttp** 自定义鉴权拦截器（`AuthInterceptor`）与单调时钟耗时拦截器（`TimingInterceptor`），存量 API 均统一复用 `ApiClient` 连接池；引入 **Room** 作为单一可信数据源（SSOT），通过 `Flow<List<PostEntity>>` 驱动社区动态离线秒开；改造为 **滚动触底分页加载** + **单帖评论按需懒加载**；列表层使用 `ListAdapter + DiffUtil`（含 `payloads` 局部刷新）异步差量更新，并在列表滚动期间联动 `Glide` 暂停/恢复图片请求。
 - **源码入口**：
   - 网络层与拦截器：[ApiClient.java](src/main/java/com/virhuman/testsdk/net/ApiClient.java)、[AuthInterceptor.kt](src/main/java/com/virhuman/testsdk/net/AuthInterceptor.kt)、[TimingInterceptor.kt](src/main/java/com/virhuman/testsdk/net/TimingInterceptor.kt)、[CommunityApiService.kt](src/main/java/com/virhuman/testsdk/community/data/remote/CommunityApiService.kt)
   - Room 单一数据源：[CareDatabase.kt](src/main/java/com/virhuman/testsdk/community/data/local/CareDatabase.kt)、[PostDao.kt](src/main/java/com/virhuman/testsdk/community/data/local/PostDao.kt)、[PostEntity.kt](src/main/java/com/virhuman/testsdk/community/data/local/PostEntity.kt)
@@ -108,7 +108,7 @@ flowchart TB
 | 维度 | 技术选型 |
 | --- | --- |
 | 编程语言 | Kotlin 1.9 + Java 17 混编（兼容 Android `minSdk 21`） |
-| 架构与响应式 | MVVM + Repository + UDF、`ViewModel`、`StateFlow`、`Channel`、`repeatOnLifecycle`、`ViewBinding` |
+| 架构与响应式 | MVVM + Repository + UDF、**Hilt**、`ViewModel`、`StateFlow`、`Channel`、`repeatOnLifecycle`、`ViewBinding` |
 | 网络与本地持久化 | `Retrofit 2`、`OkHttp 3`（自定义鉴权/耗时拦截器）、`Gson`、`Room`（SSOT 离线缓存） |
 | 列表与多媒体 | `RecyclerView`（`ListAdapter` + `DiffUtil`）、`Glide 4`、讯飞虚拟人 Avatar SDK + XRTC |
 | 系统服务与质量保障 | 前台 `Service`、多传感器融合（加速度计/陀螺仪/计步器）、`LeakCanary 2.14`、`JUnit 4` + `kotlinx-coroutines-test` |
@@ -124,7 +124,7 @@ src/
 │   │   ├── avatar/              # 虚拟人显式状态机 (AvatarSessionState) 与会话控制器
 │   │   ├── community/
 │   │   │   ├── data/            # Room (CareDatabase/PostDao/PostEntity)、Retrofit 接口与 Repository
-│   │   │   ├── di/              # 构造函数依赖注入容器 (CommunityContainer)
+│   │   │   ├── di/              # Hilt 依赖注入模块 (CommunityModule / IoDispatcher)
 │   │   │   └── ui/              # CommunityViewModel、Contract、ListAdapter+DiffUtil、AudioPlayer
 │   │   ├── fragments/           # 一级 Tab 视图 (HomeFragment / FeaturesFragment.kt / Messages / Profile)
 │   │   ├── net/                 # ApiClient、AuthInterceptor、TimingInterceptor 及存量业务 API
@@ -157,6 +157,7 @@ src/
 | `care.alertWsUrl` | 跌倒告警 WebSocket 地址 |
 | `care.tutorialVideoUrl` | 适老化视频教程地址 |
 | `avatar.appId` / `avatar.apiKey` / `avatar.apiSecret` | 科大讯飞虚拟人交互平台 SDK 凭据 |
+| `ylh.appId` / `ylh.posId` | 腾讯优量汇 SDK 凭据（留空时启动页自动跳过广告） |
 
 ### 3. 编译与单元测试命令
 

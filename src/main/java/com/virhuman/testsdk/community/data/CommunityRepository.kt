@@ -3,20 +3,23 @@ package com.virhuman.testsdk.community.data
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.virhuman.testsdk.R
 import com.virhuman.testsdk.community.data.local.PostDao
 import com.virhuman.testsdk.community.data.local.PostEntity
 import com.virhuman.testsdk.community.data.remote.CommunityApiService
 import com.virhuman.testsdk.community.data.remote.CreateCommentRequest
 import com.virhuman.testsdk.community.data.remote.PageFetchResult
+import com.virhuman.testsdk.community.di.IoDispatcher
 import com.virhuman.testsdk.model.CommentItem
 import com.virhuman.testsdk.net.ApiConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.ceil
 
 /**
@@ -36,11 +39,12 @@ interface CommunitySessionProvider {
  * - 以 Room（PostDao）作为单一数据源（SSOT），实现社区动态离线秒开；
  * - 将原有的 do-while 全量拉页 + N+1 串行拉评论，重构为按页增量加载 + 评论按需懒加载。
  */
-class CommunityRepository(
+@Singleton
+class CommunityRepository @Inject constructor(
     private val apiService: CommunityApiService,
     private val postDao: PostDao,
     private val sessionProvider: CommunitySessionProvider,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     val observePosts: Flow<List<PostEntity>> = postDao.observeAllPosts()
@@ -63,7 +67,7 @@ class CommunityRepository(
             )
         }
 
-        runCatching {
+        runSuspendCatching {
             val root = apiService.getPostsPage(page = page, pageSize = pageSize)
             val success = root.optBoolean("success", true)
             if (!success) {
@@ -137,7 +141,7 @@ class CommunityRepository(
             return@withContext Result.success(postDao.searchCachedPosts(trimmed))
         }
 
-        runCatching {
+        runSuspendCatching {
             val root = apiService.searchPosts(trimmed)
             if (!root.optBoolean("success", true)) {
                 throw IllegalStateException("搜索请求未成功")
@@ -169,10 +173,10 @@ class CommunityRepository(
         if (postId <= 0 || sessionProvider.getToken().isNullOrBlank()) {
             return@withContext Result.success(emptyList())
         }
-        runCatching {
+        runSuspendCatching {
             val currentUid = sessionProvider.getUserId()
             val root = apiService.getCommentsByPost(postId)
-            val array = root.optArray("data") ?: return@runCatching emptyList()
+            val array = root.optArray("data") ?: return@runSuspendCatching emptyList()
             val result = ArrayList<CommentItem>(array.size())
             for (element in array) {
                 if (!element.isJsonObject) continue
@@ -204,7 +208,7 @@ class CommunityRepository(
         if (userId <= 0) {
             return@withContext Result.failure(IllegalStateException("请先登录后评论"))
         }
-        runCatching {
+        runSuspendCatching {
             val response = apiService.createComment(
                 CreateCommentRequest(postId = postId, userId = userId, content = content)
             )
@@ -226,7 +230,7 @@ class CommunityRepository(
         if (commentId <= 0) {
             return@withContext Result.success(Unit)
         }
-        runCatching {
+        runSuspendCatching {
             val response = apiService.deleteComment(commentId)
             if (!response.isSuccessful) {
                 throw IllegalStateException("评论删除失败(${response.code()})")
@@ -235,7 +239,7 @@ class CommunityRepository(
     }
 
     suspend fun deletePost(postId: Int): Result<Unit> = withContext(ioDispatcher) {
-        runCatching {
+        runSuspendCatching {
             if (postId > 0 && !sessionProvider.getToken().isNullOrBlank()) {
                 val response = apiService.deletePost(postId)
                 if (!response.isSuccessful) {
@@ -246,9 +250,10 @@ class CommunityRepository(
         }
     }
 
+    /** 仅更新本地点赞状态与缓存计数（当前后端暂未提供帖子点赞同步接口）。 */
     suspend fun toggleLike(postId: Int): Result<Boolean> = withContext(ioDispatcher) {
-        runCatching {
-            val current = postDao.findById(postId) ?: return@runCatching false
+        runSuspendCatching {
+            val current = postDao.findById(postId) ?: return@runSuspendCatching false
             val nextLiked = !current.liked
             val nextCount = (current.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
             sessionProvider.setPostLiked(postId, nextLiked)
@@ -257,13 +262,14 @@ class CommunityRepository(
         }
     }
 
+    /** 仅更新本地收藏状态与缓存计数（当前后端暂未提供社区收藏切换接口）。 */
     suspend fun toggleFavorite(postId: Int): Result<Boolean> = withContext(ioDispatcher) {
         val userId = sessionProvider.getUserId()
         if (userId <= 0) {
             return@withContext Result.failure(IllegalStateException("请先登录后再收藏"))
         }
-        runCatching {
-            val current = postDao.findById(postId) ?: return@runCatching false
+        runSuspendCatching {
+            val current = postDao.findById(postId) ?: return@runSuspendCatching false
             val nextFav = !current.favored
             val nextCount = (current.favCount + if (nextFav) 1 else -1).coerceAtLeast(0)
             postDao.updateFavState(postId, nextFav, nextCount)
@@ -274,9 +280,9 @@ class CommunityRepository(
     private suspend fun fetchCollectedPostIdsSafely(): Set<Int> {
         val uid = sessionProvider.getUserId()
         if (uid <= 0) return emptySet()
-        return runCatching {
+        return runSuspendCatching {
             val root = apiService.getUserCollects(uid)
-            val arr = root.optArray("data") ?: return@runCatching emptySet()
+            val arr = root.optArray("data") ?: return@runSuspendCatching emptySet()
             val ids = HashSet<Int>()
             for (el in arr) {
                 if (!el.isJsonObject) continue
@@ -300,7 +306,6 @@ class CommunityRepository(
                 authorId = 1,
                 authorName = "张大爷",
                 authorAvatar = null,
-                fallbackAvatarRes = R.drawable.laoren1,
                 title = "",
                 content = "今天公园里的花开得真好，心情舒畅！拍了几张大家看看。",
                 createTime = "",
@@ -321,12 +326,11 @@ class CommunityRepository(
                 authorId = 2,
                 authorName = "李奶奶",
                 authorAvatar = null,
-                fallbackAvatarRes = R.drawable.laoren2,
                 title = "",
                 content = "小雨真是太贴心了，今天提醒我吃药，还给我讲了个笑话！",
                 createTime = "",
                 friendlyTime = "30分钟前",
-                postTags = "和和小雨的趣事",
+                postTags = "和小雨的趣事",
                 locationTags = "",
                 imagesCsv = null,
                 audioUrl = null,
@@ -342,7 +346,6 @@ class CommunityRepository(
                 authorId = 3,
                 authorName = "王叔叔",
                 authorAvatar = null,
-                fallbackAvatarRes = R.drawable.laoren3,
                 title = "",
                 content = "新学了一段京剧《空城计》，大伙儿给指点指点！",
                 createTime = "",
@@ -363,7 +366,6 @@ class CommunityRepository(
                 authorId = 4,
                 authorName = "赵阿姨",
                 authorAvatar = null,
-                fallbackAvatarRes = R.drawable.background1,
                 title = "",
                 content = "孙子教我跳的广场舞，这首曲子真带劲！",
                 createTime = "",
@@ -405,12 +407,6 @@ class CommunityRepository(
             val authorId = author?.optInt("id", author.optInt("userId", p.optInt("authorId", 0)))
                 ?: p.optInt("authorId", 0)
             val authorAvatar = author?.optString("avatar", "")?.takeIf { it.isNotBlank() && it != "null" }
-            val fallbackRes = when (authorId % 4) {
-                1 -> R.drawable.laoren1
-                2 -> R.drawable.laoren2
-                3 -> R.drawable.laoren3
-                else -> R.drawable.background1
-            }
 
             val rawTime = p.optString("createTime", "")
             val rawAudio = p.optString("audioUrl", "").trim()
@@ -428,7 +424,6 @@ class CommunityRepository(
                     authorId = authorId,
                     authorName = authorName,
                     authorAvatar = normalizeMediaUrl(authorAvatar),
-                    fallbackAvatarRes = fallbackRes,
                     title = p.optString("title", ""),
                     content = p.optString("content", ""),
                     createTime = rawTime,
@@ -492,6 +487,16 @@ class CommunityRepository(
                 }
             }.getOrDefault(rawTime)
         }
+    }
+}
+
+private inline fun <T> runSuspendCatching(block: () -> T): Result<T> {
+    return try {
+        Result.success(block())
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        Result.failure(t)
     }
 }
 

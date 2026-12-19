@@ -48,6 +48,23 @@ class CommunityPostAdapter(
         holder.bind(getItem(position))
     }
 
+    override fun onBindViewHolder(
+        holder: PostViewHolder,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads)
+            return
+        }
+        val changes = payloads.filterIsInstance<Set<*>>().flatten().filterIsInstance<ChangePayload>()
+        if (changes.isEmpty()) {
+            super.onBindViewHolder(holder, position, payloads)
+            return
+        }
+        holder.bindPartial(getItem(position), changes.toSet())
+    }
+
     class PostViewHolder(
         private val binding: ItemPostBinding,
         private val listener: Listener
@@ -71,6 +88,61 @@ class CommunityPostAdapter(
             binding.tvPostName.text = post.authorName
             binding.tvPostTime.text = post.friendlyTime
 
+            bindContent(post)
+
+            if (post.postTags.isNotBlank()) {
+                binding.tvPostTags.visibility = View.VISIBLE
+                binding.tvPostTags.text = "标签: ${post.postTags}"
+            } else {
+                binding.tvPostTags.visibility = View.GONE
+            }
+
+            if (post.locationTags.isNotBlank()) {
+                binding.tvPostLocation.visibility = View.VISIBLE
+                binding.tvPostLocation.text = "位置: ${post.locationTags}"
+            } else {
+                binding.tvPostLocation.visibility = View.GONE
+            }
+
+            bindImages(post.imageUrls, density)
+            bindAudio(post)
+            bindLike(post)
+            bindFavorite(post)
+
+            binding.commentBtnLayout.setOnClickListener { listener.onCommentClick(post.id) }
+
+            bindComments(post, density)
+
+            binding.root.setOnLongClickListener {
+                if (post.isOwner) {
+                    listener.onLongPressPost(post.id, post.authorId)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        fun bindPartial(post: CommunityPostUiModel, changes: Set<ChangePayload>) {
+            val density = binding.root.context.resources.displayMetrics.density
+            if (ChangePayload.LIKE in changes) {
+                bindLike(post)
+            }
+            if (ChangePayload.FAVORITE in changes) {
+                bindFavorite(post)
+            }
+            if (ChangePayload.AUDIO in changes) {
+                bindAudio(post)
+            }
+            if (ChangePayload.TEXT_EXPAND in changes) {
+                bindContent(post)
+            }
+            if (ChangePayload.COMMENTS in changes) {
+                bindComments(post, density)
+            }
+        }
+
+        private fun bindContent(post: CommunityPostUiModel) {
             if (post.content.length > MAX_PREVIEW_CHARS) {
                 binding.tvPostMore.visibility = View.VISIBLE
                 if (post.isTextExpanded) {
@@ -89,48 +161,22 @@ class CommunityPostAdapter(
                 binding.tvPostMore.visibility = View.GONE
                 binding.tvPostMore.setOnClickListener(null)
             }
+        }
 
-            if (post.postTags.isNotBlank()) {
-                binding.tvPostTags.visibility = View.VISIBLE
-                binding.tvPostTags.text = "标签: ${post.postTags}"
-            } else {
-                binding.tvPostTags.visibility = View.GONE
-            }
-
-            if (post.locationTags.isNotBlank()) {
-                binding.tvPostLocation.visibility = View.VISIBLE
-                binding.tvPostLocation.text = "位置: ${post.locationTags}"
-            } else {
-                binding.tvPostLocation.visibility = View.GONE
-            }
-
-            bindImages(post.imageUrls, density)
-            bindAudio(post)
-
+        private fun bindLike(post: CommunityPostUiModel) {
             binding.ivLike.setImageResource(
                 if (post.liked) R.drawable.ic_heart_red else R.drawable.ic_heart_black
             )
             binding.tvLikeCount.text = post.likeCount.toString()
             binding.likeBtn.setOnClickListener { listener.onToggleLike(post.id) }
+        }
 
+        private fun bindFavorite(post: CommunityPostUiModel) {
             binding.ivFav.setImageResource(
                 if (post.favored) R.drawable.ic_star_yellow else R.drawable.ic_star_black
             )
             binding.tvFavCount.visibility = View.GONE
             binding.favBtnLayout.setOnClickListener { listener.onToggleFavorite(post.id) }
-
-            binding.commentBtnLayout.setOnClickListener { listener.onCommentClick(post.id) }
-
-            bindComments(post, density)
-
-            binding.root.setOnLongClickListener {
-                if (post.isOwner) {
-                    listener.onLongPressPost(post.id, post.authorId)
-                    true
-                } else {
-                    false
-                }
-            }
         }
 
         private fun bindAudio(post: CommunityPostUiModel) {
@@ -340,6 +386,14 @@ class CommunityPostAdapter(
         }
     }
 
+    enum class ChangePayload {
+        LIKE,
+        FAVORITE,
+        AUDIO,
+        TEXT_EXPAND,
+        COMMENTS
+    }
+
     companion object {
         private const val MAX_PREVIEW_CHARS = 150
 
@@ -353,6 +407,45 @@ class CommunityPostAdapter(
                 oldItem: CommunityPostUiModel,
                 newItem: CommunityPostUiModel
             ): Boolean = oldItem == newItem
+
+            override fun getChangePayload(
+                oldItem: CommunityPostUiModel,
+                newItem: CommunityPostUiModel
+            ): Any? {
+                if (oldItem.authorName != newItem.authorName ||
+                    oldItem.authorAvatar != newItem.authorAvatar ||
+                    oldItem.fallbackAvatarRes != newItem.fallbackAvatarRes ||
+                    oldItem.friendlyTime != newItem.friendlyTime ||
+                    oldItem.postTags != newItem.postTags ||
+                    oldItem.locationTags != newItem.locationTags ||
+                    oldItem.imageUrls != newItem.imageUrls ||
+                    oldItem.content != newItem.content ||
+                    oldItem.audioUrl != newItem.audioUrl ||
+                    oldItem.isOwner != newItem.isOwner
+                ) {
+                    return null
+                }
+                val changes = mutableSetOf<ChangePayload>()
+                if (oldItem.liked != newItem.liked || oldItem.likeCount != newItem.likeCount) {
+                    changes.add(ChangePayload.LIKE)
+                }
+                if (oldItem.favored != newItem.favored) {
+                    changes.add(ChangePayload.FAVORITE)
+                }
+                if (oldItem.isPlayingAudio != newItem.isPlayingAudio) {
+                    changes.add(ChangePayload.AUDIO)
+                }
+                if (oldItem.isTextExpanded != newItem.isTextExpanded) {
+                    changes.add(ChangePayload.TEXT_EXPAND)
+                }
+                if (oldItem.areCommentsExpanded != newItem.areCommentsExpanded ||
+                    oldItem.isCommentsLoading != newItem.isCommentsLoading ||
+                    oldItem.comments != newItem.comments
+                ) {
+                    changes.add(ChangePayload.COMMENTS)
+                }
+                return changes.takeIf { it.isNotEmpty() }
+            }
         }
     }
 }

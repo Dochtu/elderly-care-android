@@ -10,3 +10,7 @@ care.tutorialVideoUrl=http://127.0.0.1:8080/tutorial.mp4
 avatar.appId=
 avatar.apiKey=
 avatar.apiSecret=
+
+# 腾讯优量汇 SDK 凭据（留空时启动页将自动跳过广告并进入主流程）
+ylh.appId=
+ylh.posId=

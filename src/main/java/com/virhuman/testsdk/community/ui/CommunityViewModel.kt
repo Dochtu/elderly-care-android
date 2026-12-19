@@ -1,11 +1,13 @@
 package com.virhuman.testsdk.community.ui
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.virhuman.testsdk.R
 import com.virhuman.testsdk.community.data.CommunityRepository
+import com.virhuman.testsdk.community.data.CommunitySessionProvider
 import com.virhuman.testsdk.community.data.local.PostEntity
 import com.virhuman.testsdk.model.CommentItem
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,17 +18,19 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 社区模块 ViewModel：
- * - 通过构造函数注入 CommunityRepository；
+ * - 通过 Hilt 注入 CommunityRepository 与 CommunitySessionProvider；
  * - 基于 viewModelScope + StateFlow 输出不可变 UI 状态树，驱动单向数据流（UDF）；
  * - 基于 Channel 处理 Toast、弹窗确认等一次性 UI 事件；
  * - 支持分页增量加载与评论按需懒加载。
  */
-class CommunityViewModel(
+@HiltViewModel
+class CommunityViewModel @Inject constructor(
     private val repository: CommunityRepository,
-    private val currentUserIdProvider: () -> Int
+    private val sessionProvider: CommunitySessionProvider
 ) : ViewModel() {
 
     private data class OverlayState(
@@ -54,7 +58,7 @@ class CommunityViewModel(
         overlayFlow
     ) { cachedEntities, overlay ->
         val sourceEntities = overlay.searchResults ?: cachedEntities
-        val currentUid = currentUserIdProvider()
+        val currentUid = sessionProvider.getUserId()
         val uiPosts = sourceEntities.map { entity ->
             entity.toUiModel(
                 currentUid = currentUid,
@@ -312,7 +316,7 @@ class CommunityViewModel(
     }
 
     fun requestDeletePost(postId: Int, authorId: Int) {
-        val currentUid = currentUserIdProvider()
+        val currentUid = sessionProvider.getUserId()
         if (currentUid <= 0 || currentUid != authorId) return
         _events.trySend(CommunityUiEvent.ConfirmDeletePost(postId))
     }
@@ -340,13 +344,17 @@ class CommunityViewModel(
     }
 
     fun confirmDeleteComment(postId: Int, commentId: Int) {
+        val previousComments = overlayFlow.value.commentsByPostId[postId].orEmpty()
         overlayFlow.update { state ->
-            val updatedList = state.commentsByPostId[postId].orEmpty().filterNot { it.id == commentId }
+            val updatedList = previousComments.filterNot { it.id == commentId }
             state.copy(commentsByPostId = state.commentsByPostId + (postId to updatedList))
         }
         viewModelScope.launch {
             repository.deleteComment(commentId)
                 .onFailure {
+                    overlayFlow.update { state ->
+                        state.copy(commentsByPostId = state.commentsByPostId + (postId to previousComments))
+                    }
                     _events.trySend(CommunityUiEvent.ShowToast("评论删除失败，请重试"))
                 }
         }
@@ -375,7 +383,7 @@ class CommunityViewModel(
             authorId = authorId,
             authorName = authorName,
             authorAvatar = authorAvatar,
-            fallbackAvatarRes = fallbackAvatarRes,
+            fallbackAvatarRes = resolveFallbackAvatarRes(authorId),
             content = content,
             friendlyTime = friendlyTime,
             postTags = postTags,
@@ -394,18 +402,12 @@ class CommunityViewModel(
             comments = comments
         )
     }
-}
-
-class CommunityViewModelFactory(
-    private val repository: CommunityRepository,
-    private val currentUserIdProvider: () -> Int
-) : ViewModelProvider.Factory {
-
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(CommunityViewModel::class.java)) {
-            return CommunityViewModel(repository, currentUserIdProvider) as T
+    private fun resolveFallbackAvatarRes(authorId: Int): Int {
+        return when (((authorId % 4) + 4) % 4) {
+            1 -> R.drawable.laoren1
+            2 -> R.drawable.laoren2
+            3 -> R.drawable.laoren3
+            else -> R.drawable.background1
         }
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }
 }

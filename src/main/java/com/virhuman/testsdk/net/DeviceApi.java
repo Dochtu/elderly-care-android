@@ -26,11 +26,7 @@ public final class DeviceApi {
     private static final String TAG = "DeviceApi";
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
-    private static final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(ApiConfig.CONNECT_TIMEOUT, TimeUnit.MILLISECONDS)
-            .readTimeout(ApiConfig.READ_TIMEOUT, TimeUnit.MILLISECONDS)
-            .writeTimeout(ApiConfig.WRITE_TIMEOUT, TimeUnit.MILLISECONDS)
-            .build();
+    private static final OkHttpClient client = ApiClient.get();
 
     private static final Gson gson = new Gson();
 

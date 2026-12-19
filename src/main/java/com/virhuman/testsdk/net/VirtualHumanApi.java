@@ -27,11 +27,7 @@ import okhttp3.Response;
 public final class VirtualHumanApi {
     private static final String TAG = "VirtualHumanApi";
     
-    private static final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(ApiConfig.CONNECT_TIMEOUT, TimeUnit.MILLISECONDS)
-            .readTimeout(ApiConfig.READ_TIMEOUT, TimeUnit.MILLISECONDS)
-            .writeTimeout(ApiConfig.WRITE_TIMEOUT, TimeUnit.MILLISECONDS)
-            .build();
+    private static final OkHttpClient client = ApiClient.get();
     
     private static final Gson gson = new Gson();
     

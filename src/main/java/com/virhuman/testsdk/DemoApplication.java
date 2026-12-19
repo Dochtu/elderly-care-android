@@ -8,6 +8,9 @@ import android.os.Bundle;
 
 import com.virhuman.testsdk.utils.StatusBarUtils;
 
+import dagger.hilt.android.HiltAndroidApp;
+
+@HiltAndroidApp
 public class DemoApplication extends Application {
     private static final String TAG = "DemoApplication";
     private static final String PREFS_APP = "app_prefs";

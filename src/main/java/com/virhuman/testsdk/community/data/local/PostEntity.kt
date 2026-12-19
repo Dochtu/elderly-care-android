@@ -13,7 +13,6 @@ data class PostEntity(
     val authorId: Int,
     val authorName: String,
     val authorAvatar: String?,
-    val fallbackAvatarRes: Int,
     val title: String,
     val content: String,
     val createTime: String,

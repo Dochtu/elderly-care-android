@@ -57,7 +57,7 @@ class CommunityViewModelTest {
 
         val viewModel = CommunityViewModel(
             repository = repository,
-            currentUserIdProvider = { fakeSession.getUserId() }
+            sessionProvider = fakeSession
         )
 
         val collectorJob = backgroundScope.launch(testDispatcher) {
@@ -85,6 +85,32 @@ class CommunityViewModelTest {
         val post101 = viewModel.uiState.value.posts.first { it.id == 101 }
         assertEquals(1, post101.comments.size)
         assertEquals("真不错！", post101.comments.first().content)
+
+        collectorJob.cancel()
+    }
+
+    @Test
+    fun `confirmDeleteComment rolls back comment list when delete API fails`() = runTest {
+        val fakeApi = FakeCommunityApiService().apply { failDeleteComment = true }
+        val fakeDao = InMemoryPostDao()
+        val fakeSession = FakeSessionProvider()
+        val repository = CommunityRepository(
+            apiService = fakeApi,
+            postDao = fakeDao,
+            sessionProvider = fakeSession,
+            ioDispatcher = testDispatcher
+        )
+        val viewModel = CommunityViewModel(repository = repository, sessionProvider = fakeSession)
+        val collectorJob = backgroundScope.launch(testDispatcher) {
+            viewModel.uiState.collect {}
+        }
+
+        viewModel.onToggleCommentsSection(postId = 101)
+        assertEquals(1, viewModel.uiState.value.posts.first { it.id == 101 }.comments.size)
+
+        viewModel.confirmDeleteComment(postId = 101, commentId = 9001)
+        assertEquals(1, viewModel.uiState.value.posts.first { it.id == 101 }.comments.size)
+        assertTrue(viewModel.events.first() is CommunityUiEvent.ShowToast)
 
         collectorJob.cancel()
     }
@@ -140,6 +166,7 @@ class CommunityViewModelTest {
     private class FakeCommunityApiService : CommunityApiService {
         val requestedPages = mutableListOf<Int>()
         var commentRequestCount = 0
+        var failDeleteComment = false
 
         override suspend fun getPostsPage(page: Int, pageSize: Int) = run {
             requestedPages.add(page)
@@ -170,7 +197,11 @@ class CommunityViewModelTest {
             Response.success(ResponseBody.create(MediaType.parse("application/json"), "{}"))
 
         override suspend fun deleteComment(commentId: Int): Response<ResponseBody> =
-            Response.success(ResponseBody.create(MediaType.parse("application/json"), "{}"))
+            if (failDeleteComment) {
+                Response.error(500, ResponseBody.create(MediaType.parse("application/json"), "{}"))
+            } else {
+                Response.success(ResponseBody.create(MediaType.parse("application/json"), "{}"))
+            }
 
         override suspend fun deletePost(postId: Int): Response<ResponseBody> =
             Response.success(ResponseBody.create(MediaType.parse("application/json"), "{}"))
